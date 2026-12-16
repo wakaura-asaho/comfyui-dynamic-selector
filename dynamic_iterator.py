@@ -142,6 +142,7 @@ class IntIterator(io.ComfyNode):
 class StringIterator(io.ComfyNode):
     """
     Iterate through a list of strings split by a configurable delimiter.
+    Optional start and end tokens limit the run to a matching slice.
     """
 
     @classmethod
@@ -149,7 +150,10 @@ class StringIterator(io.ComfyNode):
         return io.Schema(
             node_id="StringIterator",
             display_name="String Iterator",
-            description="Iterate through a list of strings split by a configurable delimiter.",
+            description=(
+                "Iterate through a list of strings split by a configurable delimiter. "
+                "Optional start and end tokens limit the run to a matching slice."
+            ),
             category=define.author,
             inputs=[
                 io.String.Input(
@@ -167,6 +171,24 @@ class StringIterator(io.ComfyNode):
                     id="allow_empty_items",
                     default=False,
                     tooltip="Include empty strings in the output list after splitting.",
+                ),
+                io.String.Input(
+                    id="start_token",
+                    default="",
+                    tooltip=(
+                        "Case-insensitive substring. The run starts at the first item "
+                        "that contains this text. Leave empty to start at the first item. "
+                        "If no item matches, the iterator yields nothing."
+                    ),
+                ),
+                io.String.Input(
+                    id="end_token",
+                    default="",
+                    tooltip=(
+                        "Case-insensitive substring, checked only on items after the "
+                        "start item. The run includes that matching item. Leave empty, "
+                        "or if nothing later matches, to run through the last item."
+                    ),
                 ),
             ],
             outputs=[
@@ -189,6 +211,53 @@ class StringIterator(io.ComfyNode):
                     count,
                 )
 
+    @staticmethod
+    def _contains_token(item: str, token: str) -> bool:
+        return token.casefold() in item.casefold()
+
+    @classmethod
+    def _slice_by_tokens(
+        cls, values: list[str], start_token: str, end_token: str
+    ) -> list[str]:
+        """Keep items from the first start-token match through the end-token match.
+
+        The end token is applied only to items after the start item. An empty
+        start token begins at the first item. An empty end token, or an end
+        token that never matches, runs through the last item. When a start
+        token is set and nothing matches, the result is empty.
+        """
+        start_token = (start_token or "").strip()
+        end_token = (end_token or "").strip()
+
+        if start_token:
+            start_index = next(
+                (
+                    index
+                    for index, item in enumerate(values)
+                    if cls._contains_token(item, start_token)
+                ),
+                None,
+            )
+            if start_index is None:
+                return []
+        else:
+            start_index = 0
+
+        if not end_token:
+            return values[start_index:]
+
+        end_index = next(
+            (
+                index
+                for index, item in enumerate(values[start_index + 1 :], start_index + 1)
+                if cls._contains_token(item, end_token)
+            ),
+            None,
+        )
+        if end_index is None:
+            return values[start_index:]
+        return values[start_index : end_index + 1]
+
     @classmethod
     def validate_inputs(
         cls,
@@ -196,6 +265,8 @@ class StringIterator(io.ComfyNode):
         split_mode: str = "newline",
         custom_delimiter: str = "|",
         allow_empty_items: bool = False,
+        start_token: str = "",
+        end_token: str = "",
         **kwargs,
     ) -> bool | str:
         if not items or not items.strip():
@@ -218,7 +289,8 @@ class StringIterator(io.ComfyNode):
             if allow_empty_items
             else [s for s in all_items if s]
         )
-        cls._warn_duplicate_items(parsed)
+        selected = cls._slice_by_tokens(parsed, start_token, end_token)
+        cls._warn_duplicate_items(selected)
         return True
 
     @classmethod
@@ -228,6 +300,8 @@ class StringIterator(io.ComfyNode):
         split_mode: str = "newline",
         custom_delimiter: str = "|",
         allow_empty_items: bool = False,
+        start_token: str = "",
+        end_token: str = "",
         **kwargs,
     ) -> io.NodeOutput:
         values = DynamicCombo._parse_list(
@@ -237,4 +311,4 @@ class StringIterator(io.ComfyNode):
             keep_empty=allow_empty_items,
             strip_items=False,
         )
-        return io.NodeOutput(values)
+        return io.NodeOutput(cls._slice_by_tokens(values, start_token, end_token))

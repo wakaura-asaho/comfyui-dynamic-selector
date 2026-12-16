@@ -94,6 +94,25 @@ Iterates through a list of strings provided one per line. ComfyUI fans out the l
 
 * **Multiple Split Modes:** Parse your list using newlines, commas, semicolons, pipes (`|`), a **custom delimiter**, or **regex**.
 * **Allow Empty Items:** Toggle this on to allow empty items passed through the execution.
+* **Start Token** and **End Token:** Optional case-insensitive substrings that limit the run to a slice of the list. Leave both empty to iterate every item.
+  * **Start Token** begins at the first item that contains it. If nothing matches, the iterator yields no items.
+  * **End Token** is checked only on items after the start item. The run includes that matching item. If the token is empty, or nothing later matches, the run continues through the last item.
+
+  For this list:
+
+  ```
+  Apple
+  Banna
+  Candy
+  Durian
+  Eggplant
+  ```
+
+  | Start Token | End Token | Items run |
+  |---|---|---|
+  | `y` | *(empty)* | `Candy`, `Durian`, `Eggplant` |
+  | `x` | *(empty)* | *(none — no item contains `x`)* |
+  | `b` | `p` | `Banna`, `Candy`, `Durian`, `Eggplant` |
 
 ![String Iterator](https://github.com/wakaura-asaho/comfyui-dynamic-selector/blob/main/docs/iterator_string_updated.png)
 
