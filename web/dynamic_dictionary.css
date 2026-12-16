@@ -1,0 +1,27 @@
+/* Match getDictionaryKeyRect without moving Vue-owned fields out of their rows. */
+.lg-node[data-node-type="DynamicDictionary"] [data-dict-inline] {
+    position: absolute;
+    top: var(--dict-center);
+    transform: translateY(-50%);
+    left: 34px;
+    right: 68px;
+    height: 18px;
+    min-height: 0 !important;
+    margin: 0;
+    grid-template-columns: minmax(0, 1fr);
+    z-index: 1;
+
+    [data-part="row-slot"], [data-part="widget-label"] {
+        display: none;
+    }
+
+    [data-part="widget-field"] {
+        height: 18px;
+        padding: 0;
+    }
+
+    [data-part="widget-text-input"] {
+        text-align: left;
+        padding-block: 0;
+    }
+}

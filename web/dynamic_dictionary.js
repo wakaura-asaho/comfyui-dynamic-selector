@@ -1,3 +1,4 @@
+import { installDictionaryLayout } from "./dynamic_dictionary_vue.js";
 import { app } from "/scripts/app.js";
 import { ComfyWidgets } from "/scripts/widgets.js";
 import {
@@ -103,15 +104,12 @@ function isBlankKeyPaint(fn) {
 function rememberDynamicKeyCanvasHooks(widget) {
     if (widget._dictCanvasHooks) return;
     widget._dictCanvasHooks = {
-        computeSize: isBlankKeyPaint(widget.computeSize) ? undefined : widget.computeSize,
         drawWidget: isBlankKeyPaint(widget.drawWidget) ? undefined : widget.drawWidget,
     };
 }
 
 function showDynamicKeyWidgetForVue(widget) {
     const hooks = widget._dictCanvasHooks;
-    if (hooks?.computeSize) widget.computeSize = hooks.computeSize;
-    else delete widget.computeSize;
     if (hooks?.drawWidget) widget.drawWidget = hooks.drawWidget;
     else delete widget.drawWidget;
     // A draw() function selects the blank legacy canvas in Nodes 2.0.
@@ -121,11 +119,8 @@ function showDynamicKeyWidgetForVue(widget) {
 
 function hideDynamicKeyWidgetForCanvas(widget) {
     widget._dictCanvasHidden = true;
-    const computeSize = () => [0, -4];
-    computeSize._dictBlank = true;
     const drawWidget = () => {};
     drawWidget._dictBlank = true;
-    widget.computeSize = computeSize;
     widget.drawWidget = drawWidget;
     widget.draw = undefined;
 }
@@ -143,6 +138,8 @@ function detachDynamicKeyInputSlot(node, widget) {
 
 function applyDynamicKeyWidgetMode(node, widget, vueEnabled) {
     rememberDynamicKeyCanvasHooks(widget);
+    // Both renderers use the socket row. Cancel LiteGraph's 4px widget gap.
+    widget.computeSize = () => [0, -4];
     detachDynamicKeyInputSlot(node, widget);
     const vue = vueEnabled ?? isVueNodesEnabled();
     if (vue) {
@@ -526,6 +523,7 @@ app.registerExtension({
     name: "Wakaura.DynamicDictionary",
 
     setup() {
+        installDictionaryLayout();
         installVueNodesModeHook();
         app.ui?.settings?.addEventListener?.("Comfy.VueNodes.Enabled.change", (e) => {
             refreshDynamicKeyWidgetPresentation(e?.detail?.value === true);

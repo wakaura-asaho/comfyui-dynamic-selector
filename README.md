@@ -32,7 +32,7 @@ Maps each dynamic branch to a **string key** and outputs the value for the chose
 * **Dynamic scaling:** Add or remove entries via the context menu (including batch add/remove), up to the same cap as other dynamic-input nodes.
 
 > [!NOTE]
-> **Nodes 2.0:** Per-slot keys are editable text widgets (`key_0`, `key_1`, …) in the node body. Classic node design still draws those keys beside each input socket.
+> **Nodes 2.0:** Edit each key beside its input socket, just as in the classic layout. If the frontend layout is incompatible, the native text fields (`key_0`, `key_1`, …) remain in the node body.
 > **Mixing types:** When switching between different types of inputs, the output type changes dynamically; if the switched output does not match the expected input from the downstream node, the link will be disconnected.
 > **Same key names:** If more than one items share the same key name, only the first matching item in the list will be picked; using a unique key name is recommended.
 
@@ -185,7 +185,7 @@ Example workflow: [`workflows/example_workflow_randomizer.json`](workflows/examp
 * **Cooldown between heavy steps:** With **Iterator loop cooldown** set above `0`, a multi-item iterator run pauses between each list index only on allowlisted nodes (for example, between successive `KSampler` calls), which can help thermals/VRAM on long batch graphs without slowing lightweight nodes in between.
 
 > [!NOTE]
-> The iterator example workflows use a new native node called `Text Format`, which is only available in newer versions of ComfyUI (tested: ComfyUI 0.24.1). If you encounter errors when opening these workflows, please update ComfyUI or use alternative nodes to wire the desired connections.
+> The iterator example workflows use ComfyUI’s built-in `Text Format` node.
 
 Example workflows in the `workflows` folder:
 
@@ -200,6 +200,8 @@ Example workflows in the `workflows` folder:
 ---
 
 ## Installation
+
+Version **1.5.11** requires **ComfyUI 0.36.0 or later** and **comfyui-frontend-package 1.52.7 or later**. If you use an older release, update ComfyUI and its dependencies together before installing this pack. See [why the minimum versions changed](#compatible-versions-and-notices).
 
 ### Method 1: ComfyUI Manager (Recommended)
 
@@ -251,8 +253,14 @@ To keep the logic and UI clean, this extension uses:
 
 ## Compatible Versions and Notices
 
-The nodes are implemented as ComfyUI V3 extension nodes (`ComfyExtension` entrypoint).
+This pack uses the ComfyUI V3 extension API (`ComfyExtension`). Version **1.5.11** raises the minimum versions for two reasons.
 
-* Tested environment: Frontend = v1.37.11, ComfyUI base ≥ 0.12.3 (`requires-comfyui` in `pyproject.toml`).
+* **ComfyUI 0.36.0** introduced the `asset_manager` argument that the iterator cooldown hook expects in `execution.execute`. Earlier releases omit this argument, so workflow execution can fail even when the cooldown is disabled.
+* **Frontend 1.52.7** is the version ComfyUI 0.36.0 specifies in its [requirements file](https://github.com/Comfy-Org/ComfyUI/blob/v0.36.0/requirements.txt). The pack uses the same minimum to keep the frontend and backend requirements in sync.
+
+Dynamic Dictionary's layout is tested in both Nodes 2.0 and classic mode with ComfyUI 0.49.0 and frontend 1.61.21.
+
+### Earlier releases
+
 * Pack version: 1.3.00 (weighted randomizer, `random_selection`, extension settings API).
 * Pack version: 1.4.00 (Iterator loop cooldown, selector `index` / `group_index` outputs).

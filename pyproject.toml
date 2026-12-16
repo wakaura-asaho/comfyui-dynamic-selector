@@ -1,15 +1,15 @@
 [project]
 name = "comfyui-dynamic-selector"
-version = "1.5.10"
+version = "1.5.11"
 description = "A ComfyUI custom node collection for flexible data selection."
 authors = [
   {name = "Wakaura Asaho", email = "onestandaction@gmail.com"}
 ]
 readme = "README.md"
-license = { file = "LICENSE" }
+license = { file = "LICENSE.md" }
 classifiers = []
 dependencies = [
-  "comfyui-frontend-package>=1.37.11"
+  "comfyui-frontend-package>=1.52.7"
 ]
 
 [project.urls]
@@ -21,4 +21,4 @@ Repository = "https://github.com/wakaura-asaho/comfyui-dynamic-selector"
 PublisherId = "wakaura"
 DisplayName = "ComfyUI-Dynamic-Selector"
 Icon = "https://avatars.githubusercontent.com/u/211500799"
-requires-comfyui = ">=0.12.3"
+requires-comfyui = ">=0.36.0"
