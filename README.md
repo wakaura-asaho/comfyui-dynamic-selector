@@ -60,7 +60,7 @@ A string manipulation node that creates a searchable dropdown (Combo Box) direct
 
 * **Real-time Updates:** Type a list of items into the text area, and the dropdown menu updates instantly.
 * **Multiple Split Modes:** Parse your list using newlines, commas, semicolons, pipes (`|`), a **custom delimiter**, or **regex**.
-* **Outputs:** Returns the selected string, its zero-based index in the list, and the cleaned-up full list.
+* **Outputs:** Returns the selected string, its zero-based index in the list, the cleaned-up full list, and the selected option as `COMBO`.
 * **Random selection:** Enable `random_selection` to pick a line/item from the parsed list each run. An optional **Weighted Randomizer** biases by **list index** (`0` = first item after splitting). When random mode is on, the `choice` combo widget is disabled in the UI.
 
 > [!NOTE]

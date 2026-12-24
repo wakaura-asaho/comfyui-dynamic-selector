@@ -569,6 +569,7 @@ class DynamicCombo(io.ComfyNode):
                 io.String.Output(display_name="STRING"),
                 io.Int.Output(display_name="INDEX"),
                 io.String.Output(display_name="FULL_LIST"),
+                io.Combo.Output(display_name="COMBO"),
             ],
             accept_all_inputs=True,
         )
@@ -658,7 +659,7 @@ class DynamicCombo(io.ComfyNode):
         items = cls._parse_list(choice_list, split_mode, custom_delimiter)
 
         if not items:
-            return io.NodeOutput("", 0, "")
+            return io.NodeOutput("", 0, "", "")
 
         if random_selection:
             indices = list(range(len(items)))
@@ -673,7 +674,7 @@ class DynamicCombo(io.ComfyNode):
 
         normalized_list = "\n".join(items)
 
-        return io.NodeOutput(choice, index, normalized_list)
+        return io.NodeOutput(choice, index, normalized_list, choice)
 
 
 class DynamicDictionary(io.ComfyNode):
