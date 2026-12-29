@@ -10,6 +10,22 @@ logger = logging.getLogger(define.logger_name)
 dynamic_input_prefix = define.di_prefix
 dynamic_key_prefix = define.dk_prefix
 
+
+def _input_indices(kwargs: dict, require_value: bool = False) -> list[int]:
+    indices: list[int] = []
+    for key, val in kwargs.items():
+        if not key.startswith(dynamic_input_prefix):
+            continue
+        suffix = key[len(dynamic_input_prefix):]
+        if not suffix.isdigit():
+            continue
+        if require_value and val is None:
+            continue
+        indices.append(int(suffix))
+    indices.sort()
+    return indices
+
+
 class DynamicGroup(io.ComfyNode):
     """
     Collect a set of inputs with the same type into a group.
@@ -183,8 +199,8 @@ class DynamicGroupSelector(io.ComfyNode):
             accept_all_inputs=True,
         )
 
-    @classmethod
-    def _check_type_consistency(cls, **kwargs) -> bool | str:
+    @staticmethod
+    def _check_type_consistency(**kwargs: object) -> None:
         """
         Verify that all connected dynamic inputs have a consistent underlying type.
         """
@@ -211,23 +227,6 @@ class DynamicGroupSelector(io.ComfyNode):
                 raise TypeError(
                     f"DynamicGroupSelector: Inconsistent types: {key} is '{current_type}', but {first_key} is '{first_type}'."
                 )
-
-        return True
-
-    @staticmethod
-    def _input_indices(kwargs: dict, require_value: bool = False) -> list[int]:
-        indices: list[int] = []
-        for key, val in kwargs.items():
-            if not key.startswith(dynamic_input_prefix):
-                continue
-            suffix = key[len(dynamic_input_prefix):]
-            if not suffix.isdigit():
-                continue
-            if require_value and val is None:
-                continue
-            indices.append(int(suffix))
-        indices.sort()
-        return indices
 
     @classmethod
     def _group_item_count(cls, group) -> int:
@@ -257,7 +256,7 @@ class DynamicGroupSelector(io.ComfyNode):
         **kwargs,
     ) -> bool | str:
         if random_selection:
-            group_indices = cls._input_indices(kwargs)
+            group_indices = _input_indices(kwargs)
             if not group_indices:
                 return "At least one group input must be connected."
             return True
@@ -284,7 +283,7 @@ class DynamicGroupSelector(io.ComfyNode):
     ) -> io.NodeOutput:
         """Return the item at `index` from the group selected by `select_group`."""
         if random_selection:
-            group_indices = cls._input_indices(kwargs, require_value=True)
+            group_indices = _input_indices(kwargs, require_value=True)
             if not group_indices:
                 raise ValueError(
                     "DynamicGroupSelector: No valid group inputs to select from."
@@ -309,23 +308,18 @@ class DynamicGroupSelector(io.ComfyNode):
         group = kwargs.get(group_key)
 
         data = group["data"] if isinstance(group, dict) and "data" in group else group
-        type = (
-            group["type"]
-            if isinstance(group, dict) and "type" in group
-            else "plain_data"
-        )
         count = len(data) if data is not None else 0
 
-        valid = type_strict and cls._check_type_consistency(**kwargs) or not type_strict
-        if valid:
-            if data is None:
-                raise ValueError(
-                    f"DynamicGroupSelector: GROUP input '{group_key}' is not connected."
-                )
-            if index < 0 or index >= count:
-                raise IndexError(
-                    f"DynamicGroupSelector: Index {index} is out of bound. The group {select_group} has {count} item(s)."
-                )
+        if type_strict:
+            cls._check_type_consistency(**kwargs)
+        if data is None:
+            raise ValueError(
+                f"DynamicGroupSelector: GROUP input '{group_key}' is not connected."
+            )
+        if index < 0 or index >= count:
+            raise IndexError(
+                f"DynamicGroupSelector: Index {index} is out of bound. The group {select_group} has {count} item(s)."
+            )
 
         return io.NodeOutput(data[index], select_group, index)
 
@@ -393,21 +387,6 @@ class DynamicTypeSelector(io.ComfyNode):
             accept_all_inputs=True,
         )
 
-    @staticmethod
-    def _input_indices(kwargs: dict, require_value: bool = False) -> list[int]:
-        indices: list[int] = []
-        for key, val in kwargs.items():
-            if not key.startswith(dynamic_input_prefix):
-                continue
-            suffix = key[len(dynamic_input_prefix):]
-            if not suffix.isdigit():
-                continue
-            if require_value and val is None:
-                continue
-            indices.append(int(suffix))
-        indices.sort()
-        return indices
-
     @classmethod
     def fingerprint_inputs(
         cls, select: int = 0, random_selection: bool = False, **kwargs
@@ -428,7 +407,7 @@ class DynamicTypeSelector(io.ComfyNode):
         **kwargs,
     ) -> bool | str:
         if random_selection:
-            if not cls._input_indices(kwargs):
+            if not _input_indices(kwargs):
                 return "At least one input must be connected."
             return True
         if random_selection is None:
@@ -467,7 +446,7 @@ class DynamicTypeSelector(io.ComfyNode):
         weighted_randomizer: object | None = None,
         **kwargs,
     ) -> io.NodeOutput:
-        indices = cls._input_indices(kwargs, require_value=True)
+        indices = _input_indices(kwargs, require_value=True)
         if not indices:
             raise ValueError(
                 "DynamicTypeSelector: No valid inputs to select from."
@@ -745,21 +724,6 @@ class DynamicDictionary(io.ComfyNode):
         )
 
     @staticmethod
-    def _input_indices(kwargs: dict, require_value: bool = False) -> list[int]:
-        indices: list[int] = []
-        for key, val in kwargs.items():
-            if not key.startswith(dynamic_input_prefix):
-                continue
-            suffix = key[len(dynamic_input_prefix):]
-            if not suffix.isdigit():
-                continue
-            if require_value and val is None:
-                continue
-            indices.append(int(suffix))
-        indices.sort()
-        return indices
-
-    @staticmethod
     def _all_slot_indices(kwargs: dict) -> list[int]:
         indices: set[int] = {0}
         for key in kwargs.keys():
@@ -800,7 +764,7 @@ class DynamicDictionary(io.ComfyNode):
         first_type = DynamicGroup._determine_comfy_type(val_0) if val_0 is not None else None
         first_key = input_0_key if val_0 is not None else None
 
-        for idx in cls._input_indices(kwargs, require_value=True):
+        for idx in _input_indices(kwargs, require_value=True):
             key = f"{dynamic_input_prefix}{idx}"
             val = kwargs[key]
             current_type = DynamicGroup._determine_comfy_type(val)
@@ -842,7 +806,7 @@ class DynamicDictionary(io.ComfyNode):
         **kwargs,
     ) -> bool | str:
         if random_selection:
-            if not cls._input_indices(kwargs):
+            if not _input_indices(kwargs):
                 return "At least one input must be connected."
             return True
         if random_selection is None:
@@ -881,7 +845,7 @@ class DynamicDictionary(io.ComfyNode):
         weighted_randomizer: object | None = None,
         **kwargs,
     ) -> io.NodeOutput:
-        indices = cls._input_indices(kwargs, require_value=True)
+        indices = _input_indices(kwargs, require_value=True)
         if not indices:
             raise ValueError("DynamicDictionary: No valid inputs to select from.")
 

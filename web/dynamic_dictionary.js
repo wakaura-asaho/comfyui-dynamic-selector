@@ -677,15 +677,18 @@ app.registerExtension({
         const onDrawForeground = nodeType.prototype.onDrawForeground;
         nodeType.prototype.onDrawForeground = function (ctx) {
             const r = onDrawForeground?.apply(this, arguments);
-            if (!isVueNodesEnabled() && getDynamicKeyWidgets(this).some((w) => !w._dictCanvasHidden)) {
+            if (isVueNodesEnabled()) return r;
+            const keys = getDynamicKeyWidgets(this);
+            if (keys.some(w => !w._dictCanvasHidden)) {
                 const node = this;
-                for (const widget of getDynamicKeyWidgets(node)) {
+                for (const widget of keys) {
                     applyDynamicKeyWidgetMode(node, widget, false);
                 }
                 requestAnimationFrame(() => node.setSize?.(node.computeSize?.()));
             }
-            if (this.flags?.collapsed || isVueNodesEnabled()) return r;
+            if (this.flags?.collapsed) return r;
             const lowQuality = (app.canvas?.ds?.scale || 1) < 0.5;
+            const keyByName = lowQuality ? null : new Map(keys.map(w => [w.name, w]));
             const slotHeight = window.LiteGraph?.NODE_SLOT_HEIGHT || 20;
             const bgColor = window.LiteGraph?.WIDGET_BGCOLOR || "#222";
             const outlineColor = window.LiteGraph?.WIDGET_OUTLINE_COLOR || "#666";
@@ -717,7 +720,7 @@ app.registerExtension({
                     ctx.strokeStyle = outlineColor;
                     ctx.stroke();
 
-                    const kw = this.widgets?.find((w) => w.name === `${DYNAMIC_KEY_PREFIX}${idx}`);
+                    const kw = keyByName.get(`${DYNAMIC_KEY_PREFIX}${idx}`);
                     const rawText = typeof kw?.value === "string" ? kw.value : `${DYNAMIC_KEY_PREFIX}${idx}`;
                     const displayText = truncateKeyText(ctx, rawText, bw - 12);
                     if (displayText) {

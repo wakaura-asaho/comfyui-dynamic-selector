@@ -2,7 +2,8 @@ import asyncio
 import contextvars
 import logging
 import time
-from typing import Any
+from functools import wraps
+from typing import Any, Callable
 
 import comfy.model_management as model_management
 
@@ -35,15 +36,6 @@ async def _sleep_execution_break(seconds: float) -> None:
         await asyncio.sleep(min(0.05, remaining))
 
 
-def _needs_paced_list_map(obj: Any, input_data_all: dict) -> bool:
-    if getattr(obj, "INPUT_IS_LIST", False):
-        return False
-    if not input_data_all:
-        return False
-    max_len = max(len(x) for x in input_data_all.values())
-    return max_len > 1
-
-
 def install_execution_break_hook() -> None:
     global _patched
     if _patched:
@@ -52,101 +44,69 @@ def install_execution_break_hook() -> None:
 
     orig_execute = execution.execute
     orig_map = execution._async_map_node_over_list
+    orig_context = getattr(execution, "CurrentNodeContext", None)
+    paced_item = contextvars.ContextVar("dynamic_selector_paced_item", default=None)
 
-    async def execute_with_dynprompt(
-        server,
-        dynprompt,
-        caches,
-        current_item,
-        extra_data,
-        executed,
-        prompt_id,
-        execution_list,
-        pending_subgraph_results,
-        pending_async_nodes,
-        ui_outputs,
-        asset_manager,
-    ):
+    @wraps(orig_execute)
+    async def execute_with_dynprompt(server: Any, dynprompt: Any, *args: Any, **kwargs: Any) -> Any:
         token = _dynprompt_var.set(dynprompt)
         try:
-            return await orig_execute(
-                server,
-                dynprompt,
-                caches,
-                current_item,
-                extra_data,
-                executed,
-                prompt_id,
-                execution_list,
-                pending_subgraph_results,
-                pending_async_nodes,
-                ui_outputs,
-                asset_manager,
-            )
+            return await orig_execute(server, dynprompt, *args, **kwargs)
         finally:
             _dynprompt_var.reset(token)
 
+    def node_context(prompt_id: str, node_id: str, list_index: int | None = None) -> Any:
+        item = paced_item.get()
+        if item and list_index == 0 and item[:2] == (prompt_id, node_id):
+            list_index = item[2]
+        return orig_context(prompt_id, node_id, list_index)
+
+    @wraps(orig_map)
     async def map_with_execution_break(
-        prompt_id,
-        unique_id,
-        obj,
-        input_data_all,
-        func,
-        allow_interrupt=False,
-        execution_block_cb=None,
-        pre_execute_cb=None,
-        v3_data=None,
-    ):
-        if not _needs_paced_list_map(obj, input_data_all):
+        prompt_id: str,
+        unique_id: str,
+        obj: Any,
+        input_data_all: dict,
+        func: str,
+        allow_interrupt: bool = False,
+        execution_block_cb: Callable | None = None,
+        pre_execute_cb: Callable | None = None,
+        v3_data: dict | None = None,
+        **kwargs: Any,
+    ) -> list[Any]:
+        async def run(inputs: dict, callback: Callable | None) -> list[Any]:
             return await orig_map(
-                prompt_id,
-                unique_id,
-                obj,
-                input_data_all,
-                func,
-                allow_interrupt=allow_interrupt,
-                execution_block_cb=execution_block_cb,
-                pre_execute_cb=pre_execute_cb,
-                v3_data=v3_data,
+                prompt_id, unique_id, obj, inputs, func,
+                allow_interrupt=allow_interrupt, execution_block_cb=execution_block_cb,
+                pre_execute_cb=callback, v3_data=v3_data, **kwargs,
             )
-        pause_seconds, allowlist = read_execution_break_settings()
+
         dynprompt = _dynprompt_var.get()
-        class_type = _node_class_type(dynprompt, unique_id)
-        if pause_seconds <= 0 or class_type not in allowlist:
-            return await orig_map(
-                prompt_id,
-                unique_id,
-                obj,
-                input_data_all,
-                func,
-                allow_interrupt=allow_interrupt,
-                execution_block_cb=execution_block_cb,
-                pre_execute_cb=pre_execute_cb,
-                v3_data=v3_data,
-            )
-        max_len_input = max(len(x) for x in input_data_all.values())
-        results: list[Any] = []
-        for i in range(max_len_input):
-            if i > 0:
-                await _sleep_execution_break(pause_seconds)
-            single = {
-                k: [v[i if len(v) > i else -1]] for k, v in input_data_all.items()
-            }
-            chunk = await orig_map(
-                prompt_id,
-                unique_id,
-                obj,
-                single,
-                func,
-                allow_interrupt=allow_interrupt,
-                execution_block_cb=execution_block_cb,
-                pre_execute_cb=pre_execute_cb,
-                v3_data=v3_data,
-            )
-            results.extend(chunk)
+        if dynprompt is None or getattr(obj, "INPUT_IS_LIST", False):
+            return await run(input_data_all, pre_execute_cb)
+        count = max(map(len, input_data_all.values()), default=0)
+        if count <= 1:
+            return await run(input_data_all, pre_execute_cb)
+        pause, allowlist = read_execution_break_settings()
+        if pause <= 0 or _node_class_type(dynprompt, unique_id) not in allowlist:
+            return await run(input_data_all, pre_execute_cb)
+
+        results = []
+        for i in range(count):
+            if i:
+                await _sleep_execution_break(pause)
+            single = {k: [v[i if i < len(v) else -1]] for k, v in input_data_all.items()}
+            token = paced_item.set((prompt_id, unique_id, i))
+            try:
+                callback = (lambda _, index=i: pre_execute_cb(index)) if pre_execute_cb is not None else None
+                results.extend(await run(single, callback))
+            finally:
+                paced_item.reset(token)
         return results
 
     execution.execute = execute_with_dynprompt
+    if orig_context is not None:
+        execution.CurrentNodeContext = node_context
     execution._async_map_node_over_list = map_with_execution_break
     _patched = True
     logger.debug("Installed iterator execution-break hook.")

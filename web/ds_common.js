@@ -69,22 +69,7 @@ export function getDynamicWeightWidgets(node) {
     );
 }
 
-export function getLastDynamicWeightWidget(widgets) {
-    if (!widgets || widgets.length === 0) return null;
-    return widgets.reduce((a, b) => {
-        const numA = parseInt(a.name.match(/\d+$/)?.[0] || "0", 10);
-        const numB = parseInt(b.name.match(/\d+$/)?.[0] || "0", 10);
-        return numA > numB ? a : b;
-    });
-}
-
-export function getMaxWeightWidgetIndex(widgets) {
-    if (!widgets || widgets.length === 0) return 0;
-    return parseInt(
-        getLastDynamicWeightWidget(widgets).name.match(/\d+$/)?.[0] || "0",
-        10,
-    );
-}
+export { getLastDynamicInput as getLastDynamicWeightWidget, getMaxInputIndex as getMaxWeightWidgetIndex };
 
 export function weightWidgetIntSpec(defaultValue = 1) {
     return [
@@ -101,40 +86,19 @@ export function weightWidgetIntSpec(defaultValue = 1) {
 export function addDynamicWeightWidget(node, defaultValue = 1) {
     const widgets = getDynamicWeightWidgets(node);
     if (widgets.length >= getMaxDynamicInputs()) {
-        if (app.ui?.dialog?.show) {
-            app.ui.dialog.show(`Maximum of ${getMaxDynamicInputs()} weights reached.`);
-        }
+        app.ui?.dialog?.show?.(`Maximum of ${getMaxDynamicInputs()} weights reached.`);
         return false;
     }
-    const newIndex = widgets.length > 0 ? getMaxWeightWidgetIndex(widgets) + 1 : 0;
-    const name = DYNAMIC_INPUT_PREFIX + newIndex;
-    if (node.widgets?.some((w) => w.name === name)) return false;
-    const created = ComfyWidgets.INT(node, name, weightWidgetIntSpec(defaultValue), app);
-    if (!created?.widget) return false;
-    node.setSize?.(node.computeSize?.());
-    app.graph?.setDirtyCanvas(true, true);
-    return true;
+    return resizeWeights(node, widgets, widgets.length + 1, defaultValue);
 }
 
 export function removeLastDynamicWeightWidget(node, showDialog = true) {
     const widgets = getDynamicWeightWidgets(node);
     if (widgets.length <= 1) {
-        if (showDialog && app.ui?.dialog?.show) {
-            app.ui.dialog.show("Can not remove the first weight.");
-        }
+        if (showDialog) app.ui?.dialog?.show?.("Cannot remove the first weight.");
         return false;
     }
-    const last = getLastDynamicWeightWidget(widgets);
-    if (!last) return false;
-    const widgetIndex = node.widgets.indexOf(last);
-    if (widgetIndex >= 0) node.widgets.splice(widgetIndex, 1);
-    const inputSlot = node.inputs?.findIndex(
-        (inp) => inp.name === last.name || inp.widget?.name === last.name,
-    );
-    if (inputSlot >= 0) node.removeInput(inputSlot);
-    node.setSize?.(node.computeSize?.());
-    app.graph?.setDirtyCanvas(true, true);
-    return true;
+    return resizeWeights(node, widgets, widgets.length - 1);
 }
 
 export function getLastDynamicInput(inputs) {
@@ -236,16 +200,36 @@ export function getWeightedRandomizersLinkedToSelector(selectorNode) {
 }
 
 export function setWeightWidgetCount(node, targetCount) {
-    const clamped = Math.max(1, Math.min(getMaxDynamicInputs(), targetCount));
-    let widgets = getDynamicWeightWidgets(node);
-    while (widgets.length < clamped) {
-        if (!addDynamicWeightWidget(node)) break;
-        widgets = getDynamicWeightWidgets(node);
+    if (!Number.isInteger(targetCount)) return false;
+    const target = Math.max(1, Math.min(getMaxDynamicInputs(), targetCount));
+    return resizeWeights(node, getDynamicWeightWidgets(node), target);
+}
+
+function resizeWeights(node, widgets, target, defaultValue = 1) {
+    if (widgets.length === target) return false;
+    if (widgets.length < target) {
+        let index = widgets.length ? getMaxInputIndex(widgets) + 1 : 0;
+        for (let i = widgets.length; i < target; i++) {
+            const name = DYNAMIC_INPUT_PREFIX + index++;
+            if (!ComfyWidgets.INT(node, name, weightWidgetIntSpec(defaultValue), app)?.widget) {
+                if (i === widgets.length) return false;
+                break;
+            }
+        }
+    } else {
+        widgets.sort((a, b) => getDynamicInputNumber(a) - getDynamicInputNumber(b));
+        const names = new Set(widgets.slice(target).map(w => w.name));
+        for (let i = node.widgets.length - 1; i >= 0; i--) {
+            if (names.has(node.widgets[i].name)) node.widgets.splice(i, 1);
+        }
+        for (let i = (node.inputs?.length ?? 0) - 1; i >= 0; i--) {
+            const input = node.inputs[i];
+            if (names.has(input.name) || names.has(input.widget?.name)) node.removeInput(i);
+        }
     }
-    while (widgets.length > clamped) {
-        if (!removeLastDynamicWeightWidget(node, false)) break;
-        widgets = getDynamicWeightWidgets(node);
-    }
+    node.setSize?.(node.computeSize?.());
+    app.graph?.setDirtyCanvas(true, true);
+    return true;
 }
 
 export function maybeSyncWeightedRandomizerToSelector(randomizerNode) {
@@ -266,7 +250,6 @@ export function maybeSyncWeightedRandomizerToSelector(randomizerNode) {
             getWeightedRandomizerSyncSnapshot(randomizerNode),
         );
     }
-    app.graph?.setDirtyCanvas(true, true);
 }
 
 export function notifySelectorDynamicInputCountChanged(selectorNode) {
@@ -926,15 +909,14 @@ export function performRemoveInputs(node, count, selectionWidget, boolTrueItemIn
 }
 
 export function performAddWeightWidgets(node, count) {
-    for (let i = 0; i < count; i++) {
-        if (!addDynamicWeightWidget(node)) break;
-    }
+    const widgets = getDynamicWeightWidgets(node);
+    if (count > 0 && widgets.length < getMaxDynamicInputs())
+        resizeWeights(node, widgets, Math.min(getMaxDynamicInputs(), widgets.length + count));
 }
 
 export function performRemoveWeightWidgets(node, count) {
-    for (let i = 0; i < count; i++) {
-        if (!removeLastDynamicWeightWidget(node, false)) break;
-    }
+    const widgets = getDynamicWeightWidgets(node);
+    if (count > 0 && widgets.length > 1) resizeWeights(node, widgets, Math.max(1, widgets.length - count));
 }
 
 export function validateSelection(widget, node) {
